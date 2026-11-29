@@ -1,5 +1,7 @@
 import 'package:isar_community/isar.dart';
 
+import '../../../core/database/isar_provider.dart'
+    show resolvePayCycleIdForDate;
 import '../../../core/database/transaction.dart' as db;
 import '../../../core/database/wallet.dart';
 
@@ -182,14 +184,23 @@ class WalletRepository implements WalletRepositoryBase {
       throw ArgumentError('Dompet asal dan tujuan tidak boleh sama.');
     }
 
+    // Resolved before the write transaction, matching saveTransaction: a
+    // transfer missing payCycleId fell outside the cycle-id filter, and a
+    // missing createdAt left FR-03's delete check falling back to the
+    // editable date.
+    final payCycleId = await resolvePayCycleIdForDate(_isar, date);
+    final now = DateTime.now();
+
     final tx = db.Transaction()
       ..type = db.TransactionType.transfer
       ..amount = amount
       ..categoryId = 0
       ..walletId = sourceWalletId
       ..transferPeerWalletId = targetWalletId
-      ..transferGroupId = 'trf_${DateTime.now().microsecondsSinceEpoch}'
+      ..transferGroupId = 'trf_${now.microsecondsSinceEpoch}'
       ..date = date
+      ..createdAt = now
+      ..payCycleId = payCycleId
       ..notes = notes?.trim().isEmpty == true ? null : notes?.trim();
 
     return _isar.writeTxn(() async {

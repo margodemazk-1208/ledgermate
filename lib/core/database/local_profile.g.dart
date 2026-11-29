@@ -22,88 +22,93 @@ const LocalProfileSchema = CollectionSchema(
       name: r'carryOverBalance',
       type: IsarType.long,
     ),
-    r'fixedSalary': PropertySchema(
+    r'carryOverClosedThrough': PropertySchema(
       id: 1,
+      name: r'carryOverClosedThrough',
+      type: IsarType.dateTime,
+    ),
+    r'fixedSalary': PropertySchema(
+      id: 2,
       name: r'fixedSalary',
       type: IsarType.long,
     ),
     r'incomeFrequency': PropertySchema(
-      id: 2,
+      id: 3,
       name: r'incomeFrequency',
       type: IsarType.byte,
       enumMap: _LocalProfileincomeFrequencyEnumValueMap,
     ),
     r'incomeIntervalType': PropertySchema(
-      id: 3,
+      id: 4,
       name: r'incomeIntervalType',
       type: IsarType.int,
       enumMap: _LocalProfileincomeIntervalTypeEnumValueMap,
     ),
     r'language': PropertySchema(
-      id: 4,
+      id: 5,
       name: r'language',
       type: IsarType.byte,
       enumMap: _LocalProfilelanguageEnumValueMap,
     ),
     r'lastAccrualDate': PropertySchema(
-      id: 5,
+      id: 6,
       name: r'lastAccrualDate',
       type: IsarType.dateTime,
     ),
     r'lastRolloverDate': PropertySchema(
-      id: 6,
+      id: 7,
       name: r'lastRolloverDate',
       type: IsarType.dateTime,
     ),
     r'mandatoryExpenses': PropertySchema(
-      id: 7,
+      id: 8,
       name: r'mandatoryExpenses',
       type: IsarType.objectList,
 
       target: r'MandatoryExpenseItem',
     ),
     r'nextPaydayDate': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'nextPaydayDate',
       type: IsarType.dateTime,
     ),
     r'notifDailyReminderEnabled': PropertySchema(
-      id: 9,
+      id: 10,
       name: r'notifDailyReminderEnabled',
       type: IsarType.bool,
     ),
     r'notifDailyReminderTime': PropertySchema(
-      id: 10,
+      id: 11,
       name: r'notifDailyReminderTime',
       type: IsarType.long,
     ),
     r'notifGoalMilestoneEnabled': PropertySchema(
-      id: 11,
+      id: 12,
       name: r'notifGoalMilestoneEnabled',
       type: IsarType.bool,
     ),
     r'notifLimitAlertEnabled': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'notifLimitAlertEnabled',
       type: IsarType.bool,
     ),
     r'notifPayCycleEnabled': PropertySchema(
-      id: 13,
+      id: 14,
       name: r'notifPayCycleEnabled',
       type: IsarType.bool,
     ),
     r'notificationsBootstrapped': PropertySchema(
-      id: 14,
+      id: 15,
       name: r'notificationsBootstrapped',
       type: IsarType.bool,
     ),
     r'onboardingComplete': PropertySchema(
-      id: 15,
+      id: 16,
       name: r'onboardingComplete',
       type: IsarType.bool,
     ),
     r'theme': PropertySchema(
-      id: 16,
+      id: 17,
       name: r'theme',
       type: IsarType.byte,
       enumMap: _LocalProfilethemeEnumValueMap,
@@ -153,27 +158,28 @@ void _localProfileSerialize(
   Map<Type, List<int>> allOffsets,
 ) {
   writer.writeLong(offsets[0], object.carryOverBalance);
-  writer.writeLong(offsets[1], object.fixedSalary);
-  writer.writeByte(offsets[2], object.incomeFrequency.index);
-  writer.writeInt(offsets[3], object.incomeIntervalType?.index);
-  writer.writeByte(offsets[4], object.language.index);
-  writer.writeDateTime(offsets[5], object.lastAccrualDate);
-  writer.writeDateTime(offsets[6], object.lastRolloverDate);
+  writer.writeDateTime(offsets[1], object.carryOverClosedThrough);
+  writer.writeLong(offsets[2], object.fixedSalary);
+  writer.writeByte(offsets[3], object.incomeFrequency.index);
+  writer.writeInt(offsets[4], object.incomeIntervalType?.index);
+  writer.writeByte(offsets[5], object.language.index);
+  writer.writeDateTime(offsets[6], object.lastAccrualDate);
+  writer.writeDateTime(offsets[7], object.lastRolloverDate);
   writer.writeObjectList<MandatoryExpenseItem>(
-    offsets[7],
+    offsets[8],
     allOffsets,
     MandatoryExpenseItemSchema.serialize,
     object.mandatoryExpenses,
   );
-  writer.writeDateTime(offsets[8], object.nextPaydayDate);
-  writer.writeBool(offsets[9], object.notifDailyReminderEnabled);
-  writer.writeLong(offsets[10], object.notifDailyReminderTime);
-  writer.writeBool(offsets[11], object.notifGoalMilestoneEnabled);
-  writer.writeBool(offsets[12], object.notifLimitAlertEnabled);
-  writer.writeBool(offsets[13], object.notifPayCycleEnabled);
-  writer.writeBool(offsets[14], object.notificationsBootstrapped);
-  writer.writeBool(offsets[15], object.onboardingComplete);
-  writer.writeByte(offsets[16], object.theme.index);
+  writer.writeDateTime(offsets[9], object.nextPaydayDate);
+  writer.writeBool(offsets[10], object.notifDailyReminderEnabled);
+  writer.writeLong(offsets[11], object.notifDailyReminderTime);
+  writer.writeBool(offsets[12], object.notifGoalMilestoneEnabled);
+  writer.writeBool(offsets[13], object.notifLimitAlertEnabled);
+  writer.writeBool(offsets[14], object.notifPayCycleEnabled);
+  writer.writeBool(offsets[15], object.notificationsBootstrapped);
+  writer.writeBool(offsets[16], object.onboardingComplete);
+  writer.writeByte(offsets[17], object.theme.index);
 }
 
 LocalProfile _localProfileDeserialize(
@@ -184,40 +190,41 @@ LocalProfile _localProfileDeserialize(
 ) {
   final object = LocalProfile();
   object.carryOverBalance = reader.readLong(offsets[0]);
-  object.fixedSalary = reader.readLong(offsets[1]);
+  object.carryOverClosedThrough = reader.readDateTimeOrNull(offsets[1]);
+  object.fixedSalary = reader.readLong(offsets[2]);
   object.id = id;
   object.incomeFrequency =
       _LocalProfileincomeFrequencyValueEnumMap[reader.readByteOrNull(
-        offsets[2],
+        offsets[3],
       )] ??
       IncomeFrequency.periodic;
   object.incomeIntervalType =
       _LocalProfileincomeIntervalTypeValueEnumMap[reader.readIntOrNull(
-        offsets[3],
+        offsets[4],
       )];
   object.language =
-      _LocalProfilelanguageValueEnumMap[reader.readByteOrNull(offsets[4])] ??
+      _LocalProfilelanguageValueEnumMap[reader.readByteOrNull(offsets[5])] ??
       AppLanguage.id;
-  object.lastAccrualDate = reader.readDateTimeOrNull(offsets[5]);
-  object.lastRolloverDate = reader.readDateTimeOrNull(offsets[6]);
+  object.lastAccrualDate = reader.readDateTimeOrNull(offsets[6]);
+  object.lastRolloverDate = reader.readDateTimeOrNull(offsets[7]);
   object.mandatoryExpenses =
       reader.readObjectList<MandatoryExpenseItem>(
-        offsets[7],
+        offsets[8],
         MandatoryExpenseItemSchema.deserialize,
         allOffsets,
         MandatoryExpenseItem(),
       ) ??
       [];
-  object.nextPaydayDate = reader.readDateTimeOrNull(offsets[8]);
-  object.notifDailyReminderEnabled = reader.readBool(offsets[9]);
-  object.notifDailyReminderTime = reader.readLong(offsets[10]);
-  object.notifGoalMilestoneEnabled = reader.readBool(offsets[11]);
-  object.notifLimitAlertEnabled = reader.readBool(offsets[12]);
-  object.notifPayCycleEnabled = reader.readBool(offsets[13]);
-  object.notificationsBootstrapped = reader.readBool(offsets[14]);
-  object.onboardingComplete = reader.readBool(offsets[15]);
+  object.nextPaydayDate = reader.readDateTimeOrNull(offsets[9]);
+  object.notifDailyReminderEnabled = reader.readBool(offsets[10]);
+  object.notifDailyReminderTime = reader.readLong(offsets[11]);
+  object.notifGoalMilestoneEnabled = reader.readBool(offsets[12]);
+  object.notifLimitAlertEnabled = reader.readBool(offsets[13]);
+  object.notifPayCycleEnabled = reader.readBool(offsets[14]);
+  object.notificationsBootstrapped = reader.readBool(offsets[15]);
+  object.onboardingComplete = reader.readBool(offsets[16]);
   object.theme =
-      _LocalProfilethemeValueEnumMap[reader.readByteOrNull(offsets[16])] ??
+      _LocalProfilethemeValueEnumMap[reader.readByteOrNull(offsets[17])] ??
       AppThemeSetting.dark;
   return object;
 }
@@ -232,29 +239,31 @@ P _localProfileDeserializeProp<P>(
     case 0:
       return (reader.readLong(offset)) as P;
     case 1:
-      return (reader.readLong(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 2:
+      return (reader.readLong(offset)) as P;
+    case 3:
       return (_LocalProfileincomeFrequencyValueEnumMap[reader.readByteOrNull(
                 offset,
               )] ??
               IncomeFrequency.periodic)
           as P;
-    case 3:
+    case 4:
       return (_LocalProfileincomeIntervalTypeValueEnumMap[reader.readIntOrNull(
             offset,
           )])
           as P;
-    case 4:
+    case 5:
       return (_LocalProfilelanguageValueEnumMap[reader.readByteOrNull(
                 offset,
               )] ??
               AppLanguage.id)
           as P;
-    case 5:
-      return (reader.readDateTimeOrNull(offset)) as P;
     case 6:
       return (reader.readDateTimeOrNull(offset)) as P;
     case 7:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 8:
       return (reader.readObjectList<MandatoryExpenseItem>(
                 offset,
                 MandatoryExpenseItemSchema.deserialize,
@@ -263,14 +272,12 @@ P _localProfileDeserializeProp<P>(
               ) ??
               [])
           as P;
-    case 8:
-      return (reader.readDateTimeOrNull(offset)) as P;
     case 9:
-      return (reader.readBool(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 10:
-      return (reader.readLong(offset)) as P;
-    case 11:
       return (reader.readBool(offset)) as P;
+    case 11:
+      return (reader.readLong(offset)) as P;
     case 12:
       return (reader.readBool(offset)) as P;
     case 13:
@@ -280,6 +287,8 @@ P _localProfileDeserializeProp<P>(
     case 15:
       return (reader.readBool(offset)) as P;
     case 16:
+      return (reader.readBool(offset)) as P;
+    case 17:
       return (_LocalProfilethemeValueEnumMap[reader.readByteOrNull(offset)] ??
               AppThemeSetting.dark)
           as P;
@@ -462,6 +471,82 @@ extension LocalProfileQueryFilter
       return query.addFilterCondition(
         FilterCondition.between(
           property: r'carryOverBalance',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterFilterCondition>
+  carryOverClosedThroughIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'carryOverClosedThrough'),
+      );
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterFilterCondition>
+  carryOverClosedThroughIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'carryOverClosedThrough'),
+      );
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterFilterCondition>
+  carryOverClosedThroughEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'carryOverClosedThrough',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterFilterCondition>
+  carryOverClosedThroughGreaterThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'carryOverClosedThrough',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterFilterCondition>
+  carryOverClosedThroughLessThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'carryOverClosedThrough',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterFilterCondition>
+  carryOverClosedThroughBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'carryOverClosedThrough',
           lower: lower,
           includeLower: includeLower,
           upper: upper,
@@ -1266,6 +1351,20 @@ extension LocalProfileQuerySortBy
     });
   }
 
+  QueryBuilder<LocalProfile, LocalProfile, QAfterSortBy>
+  sortByCarryOverClosedThrough() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carryOverClosedThrough', Sort.asc);
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterSortBy>
+  sortByCarryOverClosedThroughDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carryOverClosedThrough', Sort.desc);
+    });
+  }
+
   QueryBuilder<LocalProfile, LocalProfile, QAfterSortBy> sortByFixedSalary() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'fixedSalary', Sort.asc);
@@ -1485,6 +1584,20 @@ extension LocalProfileQuerySortThenBy
   thenByCarryOverBalanceDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'carryOverBalance', Sort.desc);
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterSortBy>
+  thenByCarryOverClosedThrough() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carryOverClosedThrough', Sort.asc);
+    });
+  }
+
+  QueryBuilder<LocalProfile, LocalProfile, QAfterSortBy>
+  thenByCarryOverClosedThroughDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carryOverClosedThrough', Sort.desc);
     });
   }
 
@@ -1715,6 +1828,13 @@ extension LocalProfileQueryWhereDistinct
     });
   }
 
+  QueryBuilder<LocalProfile, LocalProfile, QDistinct>
+  distinctByCarryOverClosedThrough() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'carryOverClosedThrough');
+    });
+  }
+
   QueryBuilder<LocalProfile, LocalProfile, QDistinct> distinctByFixedSalary() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'fixedSalary');
@@ -1829,6 +1949,13 @@ extension LocalProfileQueryProperty
   QueryBuilder<LocalProfile, int, QQueryOperations> carryOverBalanceProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'carryOverBalance');
+    });
+  }
+
+  QueryBuilder<LocalProfile, DateTime?, QQueryOperations>
+  carryOverClosedThroughProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'carryOverClosedThrough');
     });
   }
 

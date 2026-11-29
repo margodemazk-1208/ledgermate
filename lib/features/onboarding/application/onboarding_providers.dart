@@ -132,6 +132,9 @@ class OnboardingWizardNotifier extends Notifier<OnboardingWizardState> {
   /// Persists the wizard result via [OnboardingRepository]. Returns `true`
   /// on success; on failure leaves `submitError` set for the UI to show.
   Future<bool> submit() async {
+    // Double-tap guard: without it, two taps before the rebuild disables the
+    // button created two PayCycles / two default wallets.
+    if (state.isSubmitting) return false;
     final frequency = state.incomeFrequency;
     final amount = state.initialIncomeAmount;
     if (frequency == null || amount == null) {

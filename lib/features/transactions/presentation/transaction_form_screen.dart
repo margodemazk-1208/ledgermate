@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/database/category.dart';
 import '../../../core/database/transaction.dart' as db;
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/presentation/widgets/press_scale.dart';
@@ -13,7 +14,20 @@ import '../../../core/utils/rupiah_formatter.dart';
 import '../../wallets/application/wallet_providers.dart';
 import '../../wallets/utils/wallet_icons.dart';
 import '../application/transaction_providers.dart';
-import '../data/transaction_repository.dart';
+
+/// Categories a user may pick for an expense. System categories
+/// ("Pemasukan", "Penyesuaian Sistem") belong to app-generated rows and are
+/// hidden — except the one already on the row being edited, so opening an
+/// old system-categorized row doesn't silently re-file it under the first
+/// visible category on save.
+List<Category> _selectableExpenseCategories(
+  List<Category> categories,
+  int? currentCategoryId,
+) {
+  return categories
+      .where((c) => !c.isSystemGenerated || c.id == currentCategoryId)
+      .toList();
+}
 
 /// Screen for adding a new transaction or editing an existing one (FR-02, FR-03).
 class TransactionFormScreen extends ConsumerStatefulWidget {
@@ -188,21 +202,47 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
               .setWallet(wallets.first.id);
         });
       }
+
+      // Transfer target: the dropdown falls back to the first other wallet
+      // when the state has none, so the state must hold that same value.
+      // Otherwise the picker LOOKS filled while the state is null, and save
+      // fails validation with "invalid transfer".
+      if (formState.type == db.TransactionType.transfer) {
+        final targets = wallets.where((w) => w.id != formState.walletId);
+        final peer = formState.transferPeerWalletId;
+        final peerValid = peer != null && targets.any((w) => w.id == peer);
+        if (!peerValid && targets.isNotEmpty) {
+          final fallback = targets.first.id;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            ref
+                .read(transactionFormProvider.notifier)
+                .setTransferPeerWallet(fallback);
+          });
+        }
+      }
     });
 
     // Auto-select first category if none is selected yet and categories are ready
     categoriesAsync.whenData((categories) {
-      if (formState.categoryId == null && categories.isNotEmpty) {
+      final selectable = _selectableExpenseCategories(
+        categories,
+        formState.categoryId,
+      );
+      if (formState.categoryId == null && selectable.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           ref
               .read(transactionFormProvider.notifier)
-              .setCategory(categories.first.id);
+              .setCategory(selectable.first.id);
         });
       }
     });
 
     final dateFormatted = DateFormat('d MMMM yyyy').format(formState.date);
-    final isToday = isTransactionDeletable(formState.date);
+    // FR-03 eligibility comes from createdAt (formState.canDelete), not the
+    // editable date: checking the date showed a delete button on old rows
+    // re-dated to today (which the repository then rejected) and hid it on
+    // rows created today but back-dated.
+    final canDelete = formState.canDelete;
 
     return UnsavedChangesGuard(
       isDirty: () => _dirty,
@@ -422,7 +462,11 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
 
                   // Category Dropdown
                   categoriesAsync.when(
-                    data: (categories) {
+                    data: (allCategories) {
+                      final categories = _selectableExpenseCategories(
+                        allCategories,
+                        formState.categoryId,
+                      );
                       final selectedValue =
                           categories.any((c) => c.id == formState.categoryId)
                           ? formState.categoryId
@@ -546,7 +590,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                 const SizedBox(height: 24),
                 const Divider(),
                 const SizedBox(height: 12),
-                if (isToday) ...[
+                if (canDelete) ...[
                   // Today transaction: delete is allowed
                   PressScale(
                     enabled: !formState.isSubmitting,

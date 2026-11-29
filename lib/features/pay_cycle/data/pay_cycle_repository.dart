@@ -7,6 +7,7 @@ import '../../../core/database/isar_provider.dart';
 import '../../../core/database/local_profile.dart';
 import '../../../core/database/pay_cycle.dart';
 import '../../../core/database/transaction.dart' as db;
+import '../../../core/formulas/daily_budget_formulas.dart';
 import '../../notifications/application/pay_cycle_notification_hook.dart';
 
 /// Abstract interface for Pay Cycle repository, allowing fake implementations
@@ -119,9 +120,11 @@ class PayCycleRepository implements PayCycleRepositoryBase {
 
       await _isar.localProfiles.put(profile);
 
-      // Create NEW PayCycle row without touching historical rows
+      // Create NEW PayCycle row without touching historical rows. Midnight,
+      // not `now`, so a same-day expense entered via the date picker
+      // (midnight) is filed under this new cycle rather than the old one.
       final newCycle = PayCycle()
-        ..startDate = now
+        ..startDate = normalizeDate(now)
         ..paydayDate = nextPaydayDate
         ..fixedSalary = fixedSalary
         ..variableIncomeTotal = 0
@@ -166,6 +169,10 @@ class PayCycleRepository implements PayCycleRepositoryBase {
       final profile = existing ?? LocalProfile();
 
       profile.carryOverBalance = carryOverBalance;
+      // The preview this balance came from closes days through yesterday
+      // (see computeModeBYesterdayCarryOver), so record that — otherwise the
+      // accrual job would close those same days again on top of it.
+      profile.carryOverClosedThrough = addCalendarDays(now, -1);
       profile.mandatoryExpenses = todayMandatoryExpenses;
       profile.lastRolloverDate = now;
 

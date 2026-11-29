@@ -6,7 +6,9 @@ import '../../../core/database/transaction.dart' as db;
 /// Filter periode analitik (PRD FR-07 acceptance criteria).
 enum PeriodFilter { daily, weekly, monthly }
 
-/// Rentang tanggal inklusif untuk query dan agregasi.
+/// Rentang tanggal untuk query dan agregasi. [end] adalah hari terakhir
+/// yang masuk rentang (dipakai untuk label/tampilan); [contains] memakai
+/// batas eksklusif tengah malam berikutnya.
 @immutable
 class DateRange {
   const DateRange({
@@ -19,8 +21,13 @@ class DateRange {
   final DateTime end;
   final String label;
 
+  /// Midnight after [end]'s calendar day. Comparing against [end] itself
+  /// (23:59:59.999) dropped transactions stamped in the final millisecond,
+  /// since `DateTime.now()` carries microseconds.
+  DateTime get endExclusive => DateTime(end.year, end.month, end.day + 1);
+
   bool contains(DateTime date) {
-    return !date.isBefore(start) && !date.isAfter(end);
+    return !date.isBefore(start) && date.isBefore(endExclusive);
   }
 
   @override

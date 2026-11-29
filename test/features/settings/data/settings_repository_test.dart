@@ -315,12 +315,17 @@ void main() {
 
       await repository.addMandatoryExpense('Paket Data Harian', 50000);
 
+      // Oct 28 is closed into carry-over once it is over, i.e. on the Oct 29
+      // run. (Pre-v1.5 this asserted the close on Oct 28 itself — the
+      // premature same-day close that double-counted today on Home.)
       final accrualService = DailyAccrualService(isar);
-      await accrualService.runCatchUp(referenceNow: DateTime(2026, 10, 28));
+      await accrualService.runCatchUp(referenceNow: DateTime(2026, 10, 29));
 
       final updatedProfile = await repository.getProfile();
+      // 200,000 carry + 150,000 bekel - 50,000 mandatory (added via Settings)
       expect(updatedProfile.carryOverBalance, 300000);
-      expect(updatedProfile.lastAccrualDate, DateTime(2026, 10, 28));
+      expect(updatedProfile.carryOverClosedThrough, DateTime(2026, 10, 28));
+      expect(updatedProfile.lastAccrualDate, DateTime(2026, 10, 29));
     });
   });
 }

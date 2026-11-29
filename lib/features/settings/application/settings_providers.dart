@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/database/category.dart';
 import '../../../core/database/isar_provider.dart';
 import '../../../core/database/local_profile.dart';
+import '../../../core/database/pay_cycle.dart' show MandatoryExpenseItem;
 import '../../notifications/data/notification_service.dart';
 import '../data/settings_repository.dart';
 
@@ -21,6 +22,14 @@ final settingsProfileStreamProvider = StreamProvider<LocalProfile?>((ref) {
 final settingsCategoriesStreamProvider = StreamProvider<List<Category>>((ref) {
   return ref.watch(settingsRepositoryProvider).watchCategories();
 });
+
+/// The mandatory-expense list the CURRENT mode's budget reads (active
+/// PayCycle for Mode A, profile for Mode B) — see
+/// `SettingsRepositoryBase.watchMandatoryExpenses`.
+final settingsMandatoryExpensesStreamProvider =
+    StreamProvider<List<MandatoryExpenseItem>>((ref) {
+      return ref.watch(settingsRepositoryProvider).watchMandatoryExpenses();
+    });
 
 /// M19/D18: Settings previously showed a manually-typed "1.0.0" literal
 /// that drifted from the real build the moment any release shipped

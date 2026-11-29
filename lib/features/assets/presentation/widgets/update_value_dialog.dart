@@ -54,6 +54,7 @@ class _UpdateValueDialogState extends ConsumerState<UpdateValueDialog> {
   }
 
   Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
     final l10n = AppLocalizations.of(context)!;
 

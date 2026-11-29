@@ -117,14 +117,26 @@ class LocalProfile {
 
   /// M16 schema addition (D18 bug #1/#4c): tracks the calendar date through
   /// which the automatic daily accrual/catch-up job
-  /// (`core/accrual/daily_accrual_service.dart`) has already processed goal
-  /// accrual (BR-03) and Mode B carry-over advancement (BR-01). `null` means
-  /// the job has never run for this profile — on first run it seeds to
-  /// today WITHOUT retroactively accruing for days before the fix shipped
-  /// (there is no reliable way to know what "should have" accrued before
-  /// M16). Distinct from [lastRolloverDate], which tracks the user-facing
-  /// manual Pay Cycle Transition screen (FR-05), a separate concern.
+  /// (`core/accrual/daily_accrual_service.dart`) has already credited BR-03
+  /// goal accrual — inclusive of today, since a day's goal allocation is
+  /// known up front. `null` means the job has never run for this profile —
+  /// on first run it seeds to today WITHOUT retroactively accruing for days
+  /// before the fix shipped (there is no reliable way to know what "should
+  /// have" accrued before M16). Distinct from [lastRolloverDate], which
+  /// tracks the user-facing manual Pay Cycle Transition screen (FR-05).
   DateTime? lastAccrualDate;
+
+  /// Mode B only: the last calendar day whose leftover has been folded into
+  /// [carryOverBalance]. Always strictly before today — a day can only be
+  /// closed once it is over, otherwise expenses logged later that day never
+  /// reach the carry-over and Home subtracts today's spending twice.
+  ///
+  /// Kept separate from [lastAccrualDate] (goal accrual legitimately
+  /// includes today) and from [lastRolloverDate] (drives the daily bekel
+  /// prompt). Sharing either field is what let the accrual job and the
+  /// transition screen both advance the same day. `null` on profiles from
+  /// before this field existed; `DailyAccrualService` seeds it on first run.
+  DateTime? carryOverClosedThrough;
 
   /// M17 schema addition (D18/M17 bug #2): before this field existed, the
   /// default-enabled notifications (`notifDailyReminderEnabled` etc, all

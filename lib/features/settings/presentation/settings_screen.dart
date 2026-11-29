@@ -757,7 +757,13 @@ class _CategoryManagementCard extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             categoriesAsync.when(
-              data: (categories) {
+              data: (allCategories) {
+                // System categories ("Pemasukan", "Penyesuaian Sistem") are
+                // attached to app-generated rows; renaming one here would
+                // silently relabel every income/withdraw transaction.
+                final categories = allCategories
+                    .where((c) => !c.isSystemGenerated)
+                    .toList();
                 if (categories.isEmpty) {
                   return Center(
                     child: Padding(
@@ -1147,7 +1153,7 @@ class _MandatoryExpensesCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final profileAsync = ref.watch(settingsProfileStreamProvider);
+    final expensesAsync = ref.watch(settingsMandatoryExpensesStreamProvider);
 
     return Card(
       key: const ValueKey('settings_mandatory_expenses_card'),
@@ -1208,9 +1214,8 @@ class _MandatoryExpensesCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-            profileAsync.when(
-              data: (profile) {
-                final expenses = profile?.mandatoryExpenses ?? [];
+            expensesAsync.when(
+              data: (expenses) {
                 if (expenses.isEmpty) {
                   return Center(
                     child: Padding(

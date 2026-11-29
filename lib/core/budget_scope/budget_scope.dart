@@ -180,7 +180,7 @@ int advanceModeBCarryOverAcrossDays({
   required List<GoalAllocationInput> goals,
 }) {
   var carryOver = startingCarryOver;
-  var cursor = normalizeDate(fromDateExclusive).add(const Duration(days: 1));
+  var cursor = addCalendarDays(fromDateExclusive, 1);
   final end = normalizeDate(toDateInclusive);
   while (!cursor.isAfter(end)) {
     carryOver = advanceModeBCarryOverOneDay(
@@ -191,7 +191,7 @@ int advanceModeBCarryOverAcrossDays({
       mandatoryExpensesForDay: mandatoryExpensesForDay,
       goals: goals,
     );
-    cursor = cursor.add(const Duration(days: 1));
+    cursor = addCalendarDays(cursor, 1);
   }
   return carryOver;
 }

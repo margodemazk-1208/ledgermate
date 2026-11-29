@@ -1,22 +1,32 @@
 // Daily accrual/catch-up job (BR-03 goal auto-accrual; BR-01 Mode B
-// carry-over advancement) — D18/M16 bug #1 & #4c.
+// carry-over advancement) — D18/M16 bug #1 & #4c, hardened in v1.5 P0.
 //
 // Before M16, `DailySavingsReserve` was subtracted from the displayed daily
 // budget every day, but no code ever credited it to any goal's
-// `currentAmount` — the money was deducted from spending but never arrived
-// anywhere (bug #1). Separately, Mode B's carry-over only ever advanced by
-// a single day when the user manually visited the Pay Cycle Transition
-// screen, silently dropping any day(s) the app wasn't opened (bug #4c).
+// `currentAmount` (bug #1). Separately, Mode B's carry-over only ever
+// advanced by a single day when the user manually visited the Pay Cycle
+// Transition screen, silently dropping any day(s) the app wasn't opened
+// (bug #4c).
 //
-// `runCatchUp()` is the single automatic engine for both: it walks every
-// full calendar day between `LocalProfile.lastAccrualDate` (exclusive) and
-// today (inclusive), applying BR-03 accrual to every active goal and (Mode B
-// only) advancing `carryOverBalance` one day at a time via the SAME shared
-// math as the manual transition screen's preview
-// (`core/budget_scope/budget_scope.dart` — see that file's header for why
-// this must stay a single shared implementation). Wired to run on every
-// Isar open (`core/database/isar_provider.dart`), i.e. on every app launch,
-// and re-checked on app resume and day rollover via `app.dart` (M24).
+// `runCatchUp()` is the single automatic engine for both, with two
+// independent cursors because the two jobs close days at different times:
+// - Goal accrual (`LocalProfile.lastAccrualDate`) runs THROUGH today: a
+//   day's allocation is fixed the moment the day starts.
+// - Mode B carry-over (`LocalProfile.carryOverClosedThrough`) only closes
+//   days STRICTLY BEFORE today. Closing today early froze the carry-over
+//   with whatever had been logged by the first app open, so later bekel and
+//   expenses never reached it, and Home then subtracted today's spending a
+//   second time on top of the already-closed balance.
+//
+// Concurrency: app resume used to start this job twice at once (the direct
+// resume call plus the `currentDayProvider` listener). Both read the same
+// stale cursor before either wrote, so every goal was credited twice. Runs
+// are now serialized per Isar instance, and every write re-checks its
+// cursor inside the write transaction, so even a racing caller that slips
+// past the queue cannot apply the same day twice.
+//
+// Wired to run on every Isar open (`core/database/isar_provider.dart`) and
+// on day rollover via `app.dart`.
 import 'package:isar_community/isar.dart';
 
 import '../budget_scope/budget_scope.dart';
@@ -31,101 +41,200 @@ class DailyAccrualService {
 
   final Isar _isar;
 
+  /// Tail of the in-flight run per Isar instance name. Static because
+  /// callers construct a fresh service per call (`runDailyAccrualCatchUp`).
+  static final Map<String, Future<void>> _queueTails = {};
+
   /// Runs the catch-up for every day since the last processed day, up to
-  /// and including [referenceNow]'s calendar day. Idempotent and safe to
-  /// call on every app launch — returns the number of calendar days
-  /// actually processed (0 if already up to date, no profile, or
-  /// onboarding incomplete).
-  Future<int> runCatchUp({DateTime? referenceNow}) async {
+  /// and including [referenceNow]'s calendar day for goals (and up to the
+  /// day before for Mode B carry-over). Idempotent and safe to call
+  /// concurrently — overlapping calls are queued, never interleaved.
+  ///
+  /// Returns the number of calendar days of goal accrual actually applied
+  /// (0 if already up to date, no profile, or onboarding incomplete).
+  Future<int> runCatchUp({DateTime? referenceNow}) {
     final now = referenceNow ?? DateTime.now();
+    final key = _isar.name;
+    final previous = _queueTails[key] ?? Future<void>.value();
+
+    final run = previous.then((_) => _runCatchUpExclusive(now));
+
+    // The queue tail must never complete with an error, or one failed run
+    // would poison every later run queued behind it.
+    final tail = run.then<void>((_) {}, onError: (Object _) {});
+    _queueTails[key] = tail;
+    tail.whenComplete(() {
+      if (identical(_queueTails[key], tail)) _queueTails.remove(key);
+    });
+
+    return run;
+  }
+
+  Future<int> _runCatchUpExclusive(DateTime now) async {
     final today = normalizeDate(now);
+    final yesterday = addCalendarDays(today, -1);
 
     final profile = await _isar.localProfiles.where().findFirst();
     if (profile == null || !profile.onboardingComplete) return 0;
 
+    final isModeB = profile.incomeFrequency == IncomeFrequency.daily;
+
     if (profile.lastAccrualDate == null) {
-      // M24: This branch is now only reached for pre-M16 data upgrades (profiles
-      // that completed onboarding before lastAccrualDate existed). Fresh
-      // onboarding sets lastAccrualDate to yesterday in completeOnboarding(),
-      // so fresh installs naturally accrue today on their very first catch-up.
-      // For pre-M16 upgrades, we deliberately keep the safe M16 behavior:
-      // seed to today WITHOUT retroactively accruing for an unknown historical gap.
+      // Pre-M16 upgrade: seed to today WITHOUT retroactively accruing for an
+      // unknown historical gap. Fresh onboarding never reaches this branch —
+      // `completeOnboarding()` seeds lastAccrualDate to yesterday.
       await _isar.writeTxn(() async {
         final p = await _isar.localProfiles.where().findFirst();
-        if (p == null) return;
+        if (p == null || p.lastAccrualDate != null) return;
         p.lastAccrualDate = today;
+        if (isModeB) {
+          p.carryOverClosedThrough ??= _legacyCarrySeed(p, yesterday);
+        }
         await _isar.localProfiles.put(p);
       });
       return 0;
     }
 
-    var cursor = normalizeDate(profile.lastAccrualDate!)
-        .add(const Duration(days: 1));
-    var daysProcessed = 0;
-    while (!cursor.isAfter(today)) {
-      await _processDay(cursor);
-      cursor = cursor.add(const Duration(days: 1));
-      daysProcessed++;
+    final goalCursor = normalizeDate(profile.lastAccrualDate!);
+    DateTime? carryCursor;
+    if (isModeB) {
+      carryCursor = profile.carryOverClosedThrough != null
+          ? normalizeDate(profile.carryOverClosedThrough!)
+          : _upgradeCarrySeed(profile);
     }
-    return daysProcessed;
+
+    var cursor = addCalendarDays(goalCursor, 1);
+    if (carryCursor != null) {
+      final carryStart = addCalendarDays(carryCursor, 1);
+      if (carryStart.isBefore(cursor)) cursor = carryStart;
+    }
+
+    var goalDaysProcessed = 0;
+    while (!cursor.isAfter(today)) {
+      final accruedGoals = await _processDay(
+        day: cursor,
+        today: today,
+        carrySeed: carryCursor,
+      );
+      if (accruedGoals) goalDaysProcessed++;
+      cursor = addCalendarDays(cursor, 1);
+    }
+
+    // Nothing to close, but a Mode B profile still needs its cursor
+    // persisted so the transition screen stops falling back to the legacy
+    // lastRolloverDate heuristic.
+    if (isModeB && profile.carryOverClosedThrough == null) {
+      await _isar.writeTxn(() async {
+        final p = await _isar.localProfiles.where().findFirst();
+        if (p == null || p.carryOverClosedThrough != null) return;
+        p.carryOverClosedThrough = carryCursor;
+        await _isar.localProfiles.put(p);
+      });
+    }
+
+    return goalDaysProcessed;
   }
 
-  Future<void> _processDay(DateTime day) async {
-    await _isar.writeTxn(() async {
+  /// Applies whichever of the two jobs is still pending for [day], inside a
+  /// single write transaction. Returns whether goal accrual was applied.
+  Future<bool> _processDay({
+    required DateTime day,
+    required DateTime today,
+    required DateTime? carrySeed,
+  }) {
+    return _isar.writeTxn(() async {
       final profile = await _isar.localProfiles.where().findFirst();
-      if (profile == null) return;
+      if (profile == null) return false;
 
-      // --- BR-03: Goal auto-accrual ---
       final goals = await _isar.financialGoals.where().findAll();
-      final goalInputs = <GoalAllocationInput>[];
-      for (final goal in goals) {
-        goalInputs.add(
-          GoalAllocationInput(
+
+      // --- BR-03: Goal auto-accrual (through today) ---
+      // Re-checked here, not trusted from the caller's earlier read: a
+      // concurrent run may have already applied this day.
+      final goalsDoneThrough = profile.lastAccrualDate == null
+          ? null
+          : normalizeDate(profile.lastAccrualDate!);
+      final goalsPending =
+          goalsDoneThrough == null || day.isAfter(goalsDoneThrough);
+
+      if (goalsPending) {
+        for (final goal in goals) {
+          final allocation = calculateGoalDailyAllocation(
             targetAmount: goal.targetAmount,
             currentAmount: goal.currentAmount,
             targetDate: goal.targetDate,
+            today: day,
             manualDailyAllocation: goal.manualDailyAllocation,
-          ),
-        );
-        if (goal.currentAmount >= goal.targetAmount) {
-          continue; // already fulfilled — no further accrual
-        }
-        final allocation = calculateGoalDailyAllocation(
-          targetAmount: goal.targetAmount,
-          currentAmount: goal.currentAmount,
-          targetDate: goal.targetDate,
-          today: day,
-          manualDailyAllocation: goal.manualDailyAllocation,
-        );
-        if (allocation > 0) {
-          goal.currentAmount += allocation;
+          );
+          if (allocation <= 0) continue;
+          // The formula already caps at the missing amount; capping again
+          // here keeps a goal from overshooting even if that rule regresses.
+          final missing = goal.targetAmount - goal.currentAmount;
+          goal.currentAmount += allocation > missing ? missing : allocation;
           await _isar.financialGoals.put(goal);
         }
+        profile.lastAccrualDate = day;
       }
 
-      // --- BR-01 Mode B: carry-over advance for the elapsed day ---
-      if (profile.incomeFrequency == IncomeFrequency.daily) {
-        final wallets = await _isar.wallets.where().findAll();
-        final includedWalletIds = includedWalletIdsFrom(wallets);
-        final transactions = await _isar.transactions.where().findAll();
+      // --- BR-01 Mode B: close the day's leftover into carry-over ---
+      if (profile.incomeFrequency == IncomeFrequency.daily &&
+          day.isBefore(today)) {
+        final closedThrough = profile.carryOverClosedThrough != null
+            ? normalizeDate(profile.carryOverClosedThrough!)
+            : carrySeed;
+        if (closedThrough == null || day.isAfter(closedThrough)) {
+          // Goal state here is post-accrual for [day] — the same state Home
+          // used for that day's reserve, so the closed amount matches what
+          // the user was shown.
+          final goalInputs = [
+            for (final g in goals)
+              GoalAllocationInput(
+                targetAmount: g.targetAmount,
+                currentAmount: g.currentAmount,
+                targetDate: g.targetDate,
+                manualDailyAllocation: g.manualDailyAllocation,
+              ),
+          ];
+          final wallets = await _isar.wallets.where().findAll();
+          final transactions = await _isar.transactions.where().findAll();
 
-        profile.carryOverBalance = advanceModeBCarryOverOneDay(
-          startingCarryOver: profile.carryOverBalance,
-          day: day,
-          transactions: transactions,
-          includedWalletIds: includedWalletIds,
-          mandatoryExpensesForDay: profile.mandatoryExpenses,
-          goals: goalInputs,
-        );
+          profile.carryOverBalance = advanceModeBCarryOverOneDay(
+            startingCarryOver: profile.carryOverBalance,
+            day: day,
+            transactions: transactions,
+            includedWalletIds: includedWalletIdsFrom(wallets),
+            mandatoryExpensesForDay: profile.mandatoryExpenses,
+            goals: goalInputs,
+          );
+          profile.carryOverClosedThrough = day;
+        }
       }
 
-      profile.lastAccrualDate = day;
       await _isar.localProfiles.put(profile);
+      return goalsPending;
     });
+  }
+
+  /// Seed for a Mode B profile that already ran the M16 job but predates
+  /// [LocalProfile.carryOverClosedThrough]. The old job closed days
+  /// INCLUSIVE of `lastAccrualDate`, so that day is already in the balance;
+  /// re-closing it would double-count it. If that day is today, the old
+  /// job's partial close of today cannot be unwound — the upgrade day alone
+  /// may be off, and every day after it is closed correctly.
+  static DateTime _upgradeCarrySeed(LocalProfile p) {
+    return normalizeDate(p.lastAccrualDate!);
+  }
+
+  /// Seed for a pre-M16 Mode B profile whose carry-over was only ever
+  /// advanced by the transition screen: a transition on day D stored the
+  /// balance as of the START of D, so days are closed through D-1.
+  static DateTime _legacyCarrySeed(LocalProfile p, DateTime yesterday) {
+    if (p.lastRolloverDate == null) return yesterday;
+    return addCalendarDays(p.lastRolloverDate!, -1);
   }
 }
 
-/// Convenience entrypoint used by `openLedgerMateIsar` and tests.
+/// Convenience entrypoint used by `openLedgerMateIsar`, `app.dart` and tests.
 Future<int> runDailyAccrualCatchUp(Isar isar, {DateTime? referenceNow}) {
   return DailyAccrualService(isar).runCatchUp(referenceNow: referenceNow);
 }

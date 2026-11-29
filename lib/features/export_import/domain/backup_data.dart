@@ -215,6 +215,7 @@ class BackupData {
       'onboardingComplete': p.onboardingComplete,
       'lastRolloverDate': p.lastRolloverDate?.toIso8601String(),
       'lastAccrualDate': p.lastAccrualDate?.toIso8601String(),
+      'carryOverClosedThrough': p.carryOverClosedThrough?.toIso8601String(),
     };
   }
 
@@ -305,6 +306,16 @@ class BackupData {
 
     if (m['lastAccrualDate'] != null) {
       p.lastAccrualDate = _asDateTime(m, 'lastAccrualDate', 'LocalProfile');
+    }
+
+    // Absent in pre-v1.5 backups; left null so DailyAccrualService seeds it
+    // from lastAccrualDate with the old inclusive-close semantics.
+    if (m['carryOverClosedThrough'] != null) {
+      p.carryOverClosedThrough = _asDateTime(
+        m,
+        'carryOverClosedThrough',
+        'LocalProfile',
+      );
     }
 
     return p;

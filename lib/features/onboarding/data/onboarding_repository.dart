@@ -109,13 +109,18 @@ class OnboardingRepository implements OnboardingRepositoryBase {
         profile.carryOverBalance = initialIncomeAmount;
         profile.mandatoryExpenses = mandatoryExpenses;
         profile.lastRolloverDate = now;
+        // The onboarding amount is the balance at the START of today, so
+        // nothing before today needs closing — today closes tomorrow.
+        profile.carryOverClosedThrough = addCalendarDays(now, -1);
       }
 
       await _isar.localProfiles.put(profile);
 
       if (incomeFrequency == IncomeFrequency.periodic) {
+        // Midnight, not `now`: transactions are attributed to cycles by
+        // calendar day, and the date picker returns midnight.
         final cycle = PayCycle()
-          ..startDate = now
+          ..startDate = normalizeDate(now)
           ..paydayDate = nextPaydayDate ?? now
           ..fixedSalary = initialIncomeAmount
           ..variableIncomeTotal = 0

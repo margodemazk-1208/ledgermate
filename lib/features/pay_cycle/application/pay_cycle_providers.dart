@@ -80,24 +80,26 @@ final isCycleTransitionDueProvider = Provider<AsyncValue<bool>>((ref) {
 });
 
 /// Computes Mode B's carry-over balance to pre-fill the Pay Cycle Transition
-/// screen, catching up every full day between `profile.lastRolloverDate`
-/// and yesterday (D18/M16 bug #4):
+/// screen, catching up every full day after
+/// `profile.carryOverClosedThrough` through yesterday (D18/M16 bug #4):
 /// (a) transfers are excluded/netted per D16, not counted as plain expense;
 /// (b) only transactions in `includeInDailyBudget` wallets count (BR-04);
-/// (c) if 2+ days were skipped since the user last visited this screen,
-/// each skipped day is rolled over in order, not just the single most
-/// recent one.
+/// (c) if 2+ days were skipped, each skipped day is rolled over in order.
 ///
-/// Shares its per-day math with the automatic background catch-up job
-/// (`core/accrual/daily_accrual_service.dart`) via
-/// `core/budget_scope/budget_scope.dart` — see that file's header for why
-/// there must be exactly one implementation of this math, not two.
+/// Starts from the SAME cursor the automatic accrual job advances, so a day
+/// the job already folded into `carryOverBalance` is never folded in again.
+/// The old version started from `lastRolloverDate`, which the job never
+/// touched, and re-applied days on top of an already-advanced balance. In
+/// the normal flow the job has already closed yesterday at app open and
+/// this simply returns `carryOverBalance` unchanged.
 ///
-/// Known limitation (pre-existing, not introduced by this fix): historical
-/// mandatory expenses for skipped days cannot be recovered — `LocalProfile.
-/// mandatoryExpenses` only ever holds the MOST RECENTLY entered day's list
-/// (BR-02 has no per-day history) — so the current list is used as the best
-/// available approximation for every skipped day.
+/// Shares its per-day math with `core/accrual/daily_accrual_service.dart`
+/// via `core/budget_scope/budget_scope.dart` — exactly one implementation.
+///
+/// Known limitation (pre-existing): historical mandatory expenses for
+/// skipped days cannot be recovered — `LocalProfile.mandatoryExpenses` only
+/// holds the current list (BR-02 has no per-day history), so it is used as
+/// the best available approximation for every skipped day.
 int computeModeBYesterdayCarryOver({
   required LocalProfile profile,
   required List<db.Transaction> transactions,
@@ -107,26 +109,45 @@ int computeModeBYesterdayCarryOver({
 }) {
   final now = referenceNow ?? DateTime.now();
   final today = normalizeDate(now);
-  final yesterday = today.subtract(const Duration(days: 1));
+  final yesterday = addCalendarDays(today, -1);
 
-  final lastProcessed = profile.lastRolloverDate != null
-      ? normalizeDate(profile.lastRolloverDate!)
-      : yesterday.subtract(const Duration(days: 1));
+  final DateTime lastClosed;
+  if (profile.carryOverClosedThrough != null) {
+    lastClosed = normalizeDate(profile.carryOverClosedThrough!);
+  } else if (profile.lastRolloverDate != null) {
+    // Legacy profile the job hasn't seeded yet: a transition on day D
+    // stored the balance as of the START of D, i.e. closed through D-1.
+    lastClosed = addCalendarDays(profile.lastRolloverDate!, -1);
+  } else {
+    lastClosed = addCalendarDays(yesterday, -1);
+  }
 
-  if (!lastProcessed.isBefore(yesterday)) {
+  if (!lastClosed.isBefore(yesterday)) {
     // Already caught up through yesterday — nothing to advance.
     return profile.carryOverBalance;
   }
 
   return advanceModeBCarryOverAcrossDays(
     startingCarryOver: profile.carryOverBalance,
-    fromDateExclusive: lastProcessed,
+    fromDateExclusive: lastClosed,
     toDateInclusive: yesterday,
     transactions: transactions,
     includedWalletIds: includedWalletIdsFrom(wallets),
     mandatoryExpensesForDay: profile.mandatoryExpenses,
     goals: goals,
   );
+}
+
+/// Deep-copies an embedded expense list. Isar embedded objects are mutable,
+/// so handing the form the same instances the stream holds would let an
+/// edit in the form mutate the cached profile/cycle before it is saved.
+List<MandatoryExpenseItem> _copyExpenses(List<MandatoryExpenseItem> items) {
+  return [
+    for (final item in items)
+      MandatoryExpenseItem()
+        ..name = item.name
+        ..amount = item.amount,
+  ];
 }
 
 DateTime calculateDefaultNextPayday(
@@ -176,12 +197,19 @@ class PayCycleTransitionNotifier extends Notifier<PayCycleTransitionState> {
     final intervalType =
         profile.incomeIntervalType ?? IncomeIntervalType.monthly;
     DateTime? nextPayday;
+    var cycleExpenses = const <MandatoryExpenseItem>[];
     if (profile.incomeFrequency == IncomeFrequency.periodic) {
       nextPayday = calculateDefaultNextPayday(now, intervalType);
+      // Pre-filled from the active cycle (including edits made in Settings)
+      // so submitting without retyping no longer wipes the list.
+      final latestCycle = ref.read(budgetLatestPayCycleStreamProvider).value;
+      cycleExpenses = _copyExpenses(latestCycle?.mandatoryExpenses ?? []);
     }
 
     var carryOver = 0;
+    var todayExpenses = const <MandatoryExpenseItem>[];
     if (profile.incomeFrequency == IncomeFrequency.daily) {
+      todayExpenses = _copyExpenses(profile.mandatoryExpenses);
       final txs = ref.read(budgetTransactionsStreamProvider).value ?? [];
       final goals = ref.read(budgetGoalsStreamProvider).value ?? [];
 
@@ -210,6 +238,8 @@ class PayCycleTransitionNotifier extends Notifier<PayCycleTransitionState> {
       nextPaydayDate: nextPayday,
       incomeIntervalType: intervalType,
       yesterdayCarryOver: carryOver,
+      mandatoryExpenses: cycleExpenses,
+      todayMandatoryExpenses: todayExpenses,
     );
   }
 

@@ -93,6 +93,27 @@ bool isSameCalendarDay(DateTime a, DateTime b) {
   return a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
+/// Whole calendar days from [from] to [to] (negative if [to] is earlier).
+///
+/// Subtracting two local midnights and reading `.inDays` truncates a 23-hour
+/// DST-transition day to 0, so the dates are re-anchored in UTC (which has no
+/// DST) before differencing. WIB has no DST today, but the APK is sideloaded
+/// to devices whose timezone we don't control.
+int calendarDaysBetween(DateTime from, DateTime to) {
+  final a = DateTime.utc(from.year, from.month, from.day);
+  final b = DateTime.utc(to.year, to.month, to.day);
+  return b.difference(a).inDays;
+}
+
+/// [date]'s calendar day shifted by [days], at local midnight.
+///
+/// `date.add(Duration(days: 1))` lands on 23:00 of the SAME day when a DST
+/// fall-back happens overnight, which made day-by-day loops process one day
+/// twice. Constructing from y/m/d+n lets `DateTime` normalize the overflow.
+DateTime addCalendarDays(DateTime date, int days) {
+  return DateTime(date.year, date.month, date.day + days);
+}
+
 /// Calculates `RemainingDays` for Mode A (PRD §7.1):
 /// Number of days from [today] until [nextPaydayDate] (inclusive of today).
 ///
@@ -100,29 +121,28 @@ bool isSameCalendarDay(DateTime a, DateTime b) {
 /// If [today] >= [nextPaydayDate] (cycle due or overdue), safely clamps to 1
 /// to prevent division by zero or negative days during M4.
 int calculateRemainingDays(DateTime today, DateTime nextPaydayDate) {
-  final todayMidnight = normalizeDate(today);
-  final paydayMidnight = normalizeDate(nextPaydayDate);
-  final diffDays = paydayMidnight.difference(todayMidnight).inDays;
+  final diffDays = calendarDaysBetween(today, nextPaydayDate);
   return diffDays <= 0 ? 1 : diffDays;
 }
 
 /// Calculates days remaining to a goal target date from [today].
 /// Clamps to at least 1 if target date is today or past, preventing division by zero.
 int calculateDaysToGoalDate(DateTime today, DateTime targetDate) {
-  final todayMidnight = normalizeDate(today);
-  final targetMidnight = normalizeDate(targetDate);
-  final diffDays = targetMidnight.difference(todayMidnight).inDays;
+  final diffDays = calendarDaysBetween(today, targetDate);
   return diffDays <= 0 ? 1 : diffDays;
 }
 
 /// Calculates daily savings allocation for a single goal (BR-03, PRD §7.3).
 ///
-/// Rules:
-/// - If [manualDailyAllocation] is set, use that value directly (user override).
-/// - If the goal is already fulfilled ([currentAmount] >= [targetAmount]), allocation is 0.
-/// - Otherwise: `(targetAmount - currentAmount) / SisaHariKeTargetDate`.
-/// - Rounding rule: Savings allocation is rounded UP (ceil) so the goal target
-///   is fully reached on or before the target date without falling short from truncation.
+/// Rules, in this order:
+/// - A fulfilled goal ([currentAmount] >= [targetAmount]) allocates 0, even
+///   with a manual override — otherwise a finished goal kept silently
+///   deducting its manual amount from the daily budget forever.
+/// - If [manualDailyAllocation] is set, use it (user override).
+/// - Otherwise: `ceil((targetAmount - currentAmount) / SisaHariKeTargetDate)`,
+///   rounded up so the target is reached on or before the target date.
+/// - The result never exceeds the amount still missing, so neither the
+///   displayed reserve nor the accrual job can push a goal past its target.
 int calculateGoalDailyAllocation({
   required int targetAmount,
   required int currentAmount,
@@ -130,17 +150,17 @@ int calculateGoalDailyAllocation({
   required DateTime today,
   int? manualDailyAllocation,
 }) {
-  if (manualDailyAllocation != null) {
-    return math.max(0, manualDailyAllocation);
-  }
-  if (currentAmount >= targetAmount || targetAmount <= 0) {
+  if (targetAmount <= 0 || currentAmount >= targetAmount) {
     return 0;
   }
 
   final remaining = targetAmount - currentAmount;
-  final days = calculateDaysToGoalDate(today, targetDate);
 
-  // Round up (ceil) so daily savings target is achieved by targetDate.
+  if (manualDailyAllocation != null) {
+    return math.min(remaining, math.max(0, manualDailyAllocation));
+  }
+
+  final days = calculateDaysToGoalDate(today, targetDate);
   return (remaining / days).ceil();
 }
 

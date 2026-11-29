@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 
 import '../accrual/daily_accrual_service.dart';
+import '../formulas/daily_budget_formulas.dart';
 import 'asset.dart';
 import 'category.dart';
 import 'financial_goal.dart';
@@ -182,6 +183,92 @@ Future<void> migrateIsarSchema(Isar isar) async {
   await resolveSystemIncomeCategoryId(isar);
 }
 
+/// Orders cycles newest-first, breaking same-day ties by id so the most
+/// recently created cycle wins. Two cycles can share a start date once
+/// start dates are normalized to midnight (e.g. onboarding and an
+/// immediate transition on the same day).
+List<PayCycle> sortCyclesNewestFirst(Iterable<PayCycle> cycles) {
+  final sorted = cycles.toList()
+    ..sort((a, b) {
+      final byDate = normalizeDate(b.startDate)
+          .compareTo(normalizeDate(a.startDate));
+      return byDate != 0 ? byDate : b.id.compareTo(a.id);
+    });
+  return sorted;
+}
+
+/// The cycle whose range covers [date]: the newest cycle starting on or
+/// before [date]'s calendar day. Falls back to the oldest cycle if [date]
+/// predates them all, `null` if there are no cycles.
+///
+/// Compares calendar days, not instants. A cycle's `startDate` used to carry
+/// the time the transition was tapped (e.g. 14:30), while the date picker
+/// returns midnight — so an expense dated the first day of a cycle was
+/// filed under the PREVIOUS cycle and vanished from the current budget.
+int? pickCycleIdForDate(List<PayCycle> cyclesNewestFirst, DateTime date) {
+  if (cyclesNewestFirst.isEmpty) return null;
+  final day = normalizeDate(date);
+  for (final cycle in cyclesNewestFirst) {
+    if (!day.isBefore(normalizeDate(cycle.startDate))) return cycle.id;
+  }
+  return cyclesNewestFirst.last.id;
+}
+
+/// Resolves the [PayCycle] id a transaction dated [date] belongs to, or
+/// `null` for Mode B profiles (which have no pay cycles per BR-01). Shared by
+/// `TransactionRepository.saveTransaction` and `WalletRepository.transfer` so
+/// both attribute rows identically.
+Future<int?> resolvePayCycleIdForDate(Isar isar, DateTime date) async {
+  final profile = await isar.localProfiles.where().findFirst();
+  if (profile?.incomeFrequency != IncomeFrequency.periodic) return null;
+  final cycles = await isar.payCycles.where().findAll();
+  return pickCycleIdForDate(sortCyclesNewestFirst(cycles), date);
+}
+
+/// One-time repair for data written before cycle start dates were
+/// normalized (v1.5 P0). Gated on "some cycle still has a time-of-day", so
+/// once it has run (or on installs that never had the bug) it costs a single
+/// small query per open and writes nothing.
+///
+/// 1. Normalizes every `PayCycle.startDate` to local midnight.
+/// 2. Mode A only: re-files every transaction under the cycle its calendar
+///    date actually falls in, recovering expenses dated a cycle's first day
+///    that the old instant-based comparison had filed under the prior cycle.
+///
+/// Runs in a single write transaction, so a crash midway leaves the data
+/// untouched and the gate still open for the next launch.
+Future<void> repairPayCycleAssignments(Isar isar) async {
+  final cycles = await isar.payCycles.where().findAll();
+  final needsRepair = cycles.any(
+    (c) => c.startDate != normalizeDate(c.startDate),
+  );
+  if (!needsRepair) return;
+
+  await isar.writeTxn(() async {
+    final current = await isar.payCycles.where().findAll();
+    for (final cycle in current) {
+      final normalized = normalizeDate(cycle.startDate);
+      if (cycle.startDate != normalized) {
+        cycle.startDate = normalized;
+        await isar.payCycles.put(cycle);
+      }
+    }
+
+    final profile = await isar.localProfiles.where().findFirst();
+    if (profile?.incomeFrequency != IncomeFrequency.periodic) return;
+
+    final ordered = sortCyclesNewestFirst(current);
+    final transactions = await isar.transactions.where().findAll();
+    for (final tx in transactions) {
+      final correct = pickCycleIdForDate(ordered, tx.date);
+      if (tx.payCycleId != correct) {
+        tx.payCycleId = correct;
+        await isar.transactions.put(tx);
+      }
+    }
+  });
+}
+
 /// Opens the single Isar instance that stores all PRD §8 collections (including Wallet for v1.1).
 /// Automatically executes schema migrations before returning.
 Future<Isar> openLedgerMateIsar({
@@ -207,6 +294,7 @@ Future<Isar> openLedgerMateIsar({
   );
 
   await migrateIsarSchema(isar);
+  await repairPayCycleAssignments(isar);
   await runDailyAccrualCatchUp(isar);
   return isar;
 }

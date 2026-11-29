@@ -5,8 +5,6 @@ import 'package:isar_community/isar.dart';
 import '../../../core/database/category.dart';
 import '../../../core/database/isar_provider.dart';
 import '../../../core/database/isar_provider.dart' as isar_provider;
-import '../../../core/database/local_profile.dart';
-import '../../../core/database/pay_cycle.dart';
 import '../../../core/database/transaction.dart' as db;
 import '../../../core/database/transactions_watch.dart';
 import '../../../core/database/wallet.dart';
@@ -152,22 +150,16 @@ class TransactionRepository implements TransactionRepositoryBase {
 
     final isEditing = id != null && id > 0;
     final existingTx = isEditing ? await _isar.transactions.get(id) : null;
+    // Captured before the row is mutated below: legacy rows with no
+    // createdAt fall back to their ORIGINAL date for delete eligibility.
+    final originalDate = existingTx?.date;
 
-    int? effectivePayCycleId = payCycleId;
-    if (effectivePayCycleId == null) {
-      // For Mode A (periodic income), associate with whichever PayCycle's
-      // date range actually covers [date] — NOT unconditionally "the latest
-      // cycle" (D18/M16 bug #5: that previously silently re-homed an edited
-      // historical transaction into the CURRENT cycle just because the edit
-      // didn't touch the date field). Editing a transaction without
-      // changing its date naturally resolves back to the SAME cycle it was
-      // always in; explicitly moving the date into a different cycle's
-      // range correctly re-homes it there instead.
-      final profile = await _isar.localProfiles.where().findFirst();
-      if (profile?.incomeFrequency == IncomeFrequency.periodic) {
-        effectivePayCycleId = await _resolveCycleIdForDate(date);
-      }
-    }
+    // Mode A: file under whichever PayCycle's range covers [date] — NOT
+    // unconditionally "the latest cycle" (D18/M16 bug #5), compared by
+    // calendar day (v1.5 P0) so a date-picker midnight on a cycle's first
+    // day stays in that cycle. Resolves to null for Mode B.
+    final effectivePayCycleId =
+        payCycleId ?? await resolvePayCycleIdForDate(_isar, date);
 
     int effectiveWalletId = walletId ?? 0;
     if (effectiveWalletId <= 0) {
@@ -226,31 +218,17 @@ class TransactionRepository implements TransactionRepositoryBase {
       // touched again on edit — this is what delete-eligibility checks
       // against (see `deleteTransaction` below), so editing a historical
       // transaction's user-facing [date] can never resurrect its delete
-      // eligibility.
-      tx.createdAt ??= DateTime.now();
+      // eligibility. Legacy rows saved before createdAt existed (including
+      // every pre-v1.5 transfer) get their original date, not "now":
+      // stamping "now" on first edit made any old row deletable again.
+      tx.createdAt ??= isEditing
+          ? (originalDate ?? DateTime.now())
+          : DateTime.now();
 
       final savedId = await _isar.transactions.put(tx);
       tx.id = savedId;
       return tx;
     });
-  }
-
-  /// Finds which [PayCycle]'s date range covers [date] — the most recent
-  /// cycle whose `startDate` is on or before [date]. Falls back to the
-  /// oldest known cycle if [date] predates every cycle, or `null` if no
-  /// cycle exists at all yet.
-  Future<int?> _resolveCycleIdForDate(DateTime date) async {
-    final cycles = await _isar.payCycles
-        .where()
-        .sortByStartDateDesc()
-        .findAll();
-    if (cycles.isEmpty) return null;
-    for (final cycle in cycles) {
-      if (!date.isBefore(cycle.startDate)) {
-        return cycle.id;
-      }
-    }
-    return cycles.last.id; // date predates every known cycle
   }
 
   /// Deletes a transaction, strictly enforcing the FR-03 restriction:

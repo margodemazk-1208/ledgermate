@@ -85,7 +85,7 @@ GoalProjection computeGoalProjection({
 }) {
   final nowMidnight = normalizeDate(today);
   final targetMidnight = normalizeDate(goal.targetDate);
-  final diffDays = targetMidnight.difference(nowMidnight).inDays;
+  final diffDays = calendarDaysBetween(nowMidnight, targetMidnight);
   final isOverdue = diffDays < 0;
   final isCompleted =
       goal.targetAmount > 0 && goal.currentAmount >= goal.targetAmount;

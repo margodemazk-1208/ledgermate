@@ -53,6 +53,7 @@ class FakeSettingsRepository implements SettingsRepositoryBase {
       ..onboardingComplete = p.onboardingComplete
       ..lastRolloverDate = p.lastRolloverDate
       ..lastAccrualDate = p.lastAccrualDate
+      ..carryOverClosedThrough = p.carryOverClosedThrough
       ..notificationsBootstrapped = p.notificationsBootstrapped
       ..mandatoryExpenses = p.mandatoryExpenses
           .map(
@@ -114,6 +115,13 @@ class FakeSettingsRepository implements SettingsRepositoryBase {
   Future<void> updateGoalMilestoneAlert({required bool enabled}) async {
     profile.notifGoalMilestoneEnabled = enabled;
     _notifyProfile();
+  }
+
+  // The fake keeps the list on the profile for both modes; per-mode routing
+  // is covered against real Isar in settings_repository_test.dart.
+  @override
+  Stream<List<MandatoryExpenseItem>> watchMandatoryExpenses() {
+    return watchProfile().map((p) => p?.mandatoryExpenses ?? const []);
   }
 
   @override

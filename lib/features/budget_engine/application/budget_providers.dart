@@ -94,7 +94,11 @@ DailyBudgetSummary computeDailyBudgetSummary({
     final isExpired = isModeACycleExpired(today: now, paydayDate: payday);
 
     final cycleId = latestCycle?.id;
-    final cycleStart = latestCycle?.startDate;
+    // Calendar-day comparison: legacy cycles stored the tap time, which
+    // excluded same-day transactions dated at midnight by the date picker.
+    final cycleStart = latestCycle == null
+        ? null
+        : normalizeDate(latestCycle.startDate);
 
     final cycleTxs = transactions.where((tx) {
       if (cycleId != null && tx.payCycleId != null) {

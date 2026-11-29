@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:isar_community/isar.dart';
 
 import 'core/accrual/daily_accrual_service.dart';
 import 'core/database/isar_provider.dart';
@@ -70,18 +71,39 @@ class _DayRolloverObserverState extends ConsumerState<_DayRolloverObserver>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // Accrual is NOT started here: if the day changed while backgrounded,
+      // refresh() emits a new day and the listener in build() starts it.
+      // Starting it here as well ran two catch-ups concurrently, which
+      // credited every goal twice.
       ref.read(currentDayProvider.notifier).refresh();
-      _runAccrual();
     }
   }
 
-  void _runAccrual() {
+  Future<void> _runAccrual() async {
+    final Isar isar;
     try {
-      final isar = ref.read(isarProvider);
-      final clock = ref.read(systemClockProvider);
-      runDailyAccrualCatchUp(isar, referenceNow: clock());
+      isar = ref.read(isarProvider);
     } catch (_) {
-      // Best-effort in lifecycle observer (safe when isarProvider is unmocked in widget tests)
+      // isarProvider only throws when it was never overridden, i.e. widget
+      // tests that don't wire a database — there is nothing to accrue.
+      // (Riverpod 3 may wrap the UnimplementedError, so match broadly.)
+      return;
+    }
+    try {
+      final clock = ref.read(systemClockProvider);
+      await runDailyAccrualCatchUp(isar, referenceNow: clock());
+    } catch (error, stack) {
+      // Surfaced through the global handler instead of swallowed: a failed
+      // catch-up leaves goals and carry-over stale, which must be visible
+      // in logs. The next rollover or cold start retries idempotently.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'ledgermate accrual',
+          context: ErrorDescription('while running the daily accrual catch-up'),
+        ),
+      );
     }
   }
 
