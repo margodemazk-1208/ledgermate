@@ -39,4 +39,11 @@ class PayCycle {
   int variableIncomeTotal = 0;
 
   List<MandatoryExpenseItem> mandatoryExpenses = [];
+
+  /// Whole-Rupiah total the daily accrual job has moved into goals on days
+  /// that fall in this cycle (D20). The Mode A formula subtracts it from the
+  /// cycle's remaining balance; without it, money already credited to goals
+  /// stayed in the spendable pool and the self-balancing division handed it
+  /// back as allowance later in the cycle (goal savings counted twice).
+  int goalAccrualTotal = 0;
 }

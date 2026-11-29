@@ -186,22 +186,33 @@ int calculateDailySavingsReserve({
 /// (IncomeTetapSiklusIni + TotalIncomeTambahanYangSudahMasuk)
 /// - TotalPengeluaranWajibSiklusIni
 /// - TotalPengeluaranHarianYangSudahDicatatSiklusIni
+/// - TabunganGoalYangSudahDikreditkanSiklusIni (before today, D20)
 int calculateRemainingBalance({
   required int fixedIncome,
   required int additionalIncome,
   required int mandatoryExpenses,
   required int recordedExpenses,
+  int goalAccrualBeforeToday = 0,
 }) {
   return (fixedIncome + additionalIncome) -
       mandatoryExpenses -
-      recordedExpenses;
+      recordedExpenses -
+      goalAccrualBeforeToday;
 }
 
 /// Mode A — Periodik (BR-01, PRD §7.1):
 /// `RemainingDays = days until next payday (inclusive of today)`
-/// `RemainingBalance = (FixedIncome + AdditionalIncome) - Mandatory - RecordedExpenses`
-/// `DailySavingsReserve = sum of active goals daily allocations`
+/// `RemainingBalance = (FixedIncome + AdditionalIncome) - Mandatory - RecordedExpenses - GoalAccrualBeforeToday`
+/// `DailySavingsReserve = what goals receive today`
 /// `UangJajanAmanHariIni = (RemainingBalance / RemainingDays) - DailySavingsReserve`
+///
+/// [goalAccrualBeforeToday] is what the accrual job already moved into goals
+/// earlier in this cycle (D20). Each day's reserve leaves the pool exactly
+/// once: today through [dailySavingsReserve], afterwards through
+/// [goalAccrualBeforeToday]. Without the second term the reserve was taken
+/// out of today's allowance but stayed in RemainingBalance, so the
+/// self-balancing division paid it out again as allowance on later days and
+/// spending + goal savings over a cycle exceeded the income.
 ///
 /// Integer-money discipline & Rounding Rule:
 /// Daily spending allowance is rounded down (floor) to whole Rupiah so the user
@@ -214,6 +225,7 @@ ModeABudgetResult calculateModeABudget({
   required int recordedExpenses,
   required int remainingDays,
   required int dailySavingsReserve,
+  int goalAccrualBeforeToday = 0,
 }) {
   final safeRemainingDays = remainingDays <= 0 ? 1 : remainingDays;
   final remainingBalance = calculateRemainingBalance(
@@ -221,6 +233,7 @@ ModeABudgetResult calculateModeABudget({
     additionalIncome: additionalIncome,
     mandatoryExpenses: mandatoryExpenses,
     recordedExpenses: recordedExpenses,
+    goalAccrualBeforeToday: goalAccrualBeforeToday,
   );
 
   // Round down (floor) to whole Rupiah so the user never overspends fractional Rupiah.

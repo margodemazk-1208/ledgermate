@@ -216,6 +216,9 @@ class BackupData {
       'lastRolloverDate': p.lastRolloverDate?.toIso8601String(),
       'lastAccrualDate': p.lastAccrualDate?.toIso8601String(),
       'carryOverClosedThrough': p.carryOverClosedThrough?.toIso8601String(),
+      'goalCreditDate': p.goalCreditDate?.toIso8601String(),
+      'goalCreditAmount': p.goalCreditAmount,
+      'goalCreditCycleId': p.goalCreditCycleId,
     };
   }
 
@@ -318,6 +321,19 @@ class BackupData {
       );
     }
 
+    if (m['goalCreditDate'] != null) {
+      p.goalCreditDate = _asDateTime(m, 'goalCreditDate', 'LocalProfile');
+      p.goalCreditAmount = _asInt(
+        m,
+        'goalCreditAmount',
+        'LocalProfile',
+        min: 0,
+      );
+      if (m['goalCreditCycleId'] is int) {
+        p.goalCreditCycleId = m['goalCreditCycleId'] as int;
+      }
+    }
+
     return p;
   }
 
@@ -334,6 +350,7 @@ class BackupData {
       'mandatoryExpenses': c.mandatoryExpenses
           .map((e) => {'name': e.name, 'amount': e.amount})
           .toList(),
+      'goalAccrualTotal': c.goalAccrualTotal,
     };
   }
 
@@ -349,6 +366,10 @@ class BackupData {
       'PayCycle',
       min: 0,
     );
+    // Absent in pre-v1.5 backups (0 = no tracked accrual for that cycle).
+    if (m['goalAccrualTotal'] != null) {
+      c.goalAccrualTotal = _asInt(m, 'goalAccrualTotal', 'PayCycle', min: 0);
+    }
 
     final rawMandatory = m['mandatoryExpenses'];
     if (rawMandatory is List) {

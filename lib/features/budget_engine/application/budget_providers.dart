@@ -82,16 +82,35 @@ DailyBudgetSummary computeDailyBudgetSummary({
     );
   }).toList();
 
-  final dailySavingsReserve = calculateDailySavingsReserve(
+  final computedReserve = calculateDailySavingsReserve(
     goals: goalInputs,
     today: now,
   );
+
+  // D20: once today's accrual has run, today's reserve IS what moved into
+  // goals — recomputing from the post-accrual balances gives a different
+  // number. Before the run (or with no record yet) fall back to computing.
+  final creditDate = profile.goalCreditDate;
+  final creditedToday = creditDate != null && isSameCalendarDay(creditDate, now)
+      ? profile.goalCreditAmount
+      : null;
 
   if (profile.incomeFrequency == IncomeFrequency.periodic) {
     // Mode A: Periodik (Lump-sum pay cycle)
     final payday = latestCycle?.paydayDate ?? profile.nextPaydayDate ?? now;
     final remainingDays = calculateRemainingDays(now, payday);
     final isExpired = isModeACycleExpired(today: now, paydayDate: payday);
+
+    // Today's credit belongs to this cycle unless a transition started a
+    // new cycle after the accrual ran today — then it was booked into the
+    // previous cycle and must not be charged to this one.
+    final creditInThisCycle = profile.goalCreditCycleId == latestCycle?.id;
+    final dailySavingsReserve = creditedToday == null
+        ? computedReserve
+        : (creditInThisCycle ? creditedToday : 0);
+    final goalAccrualBeforeToday =
+        (latestCycle?.goalAccrualTotal ?? 0) -
+        (creditedToday != null && creditInThisCycle ? creditedToday : 0);
 
     final cycleId = latestCycle?.id;
     // Calendar-day comparison: legacy cycles stored the tap time, which
@@ -132,6 +151,7 @@ DailyBudgetSummary computeDailyBudgetSummary({
       recordedExpenses: totals.expense,
       remainingDays: remainingDays,
       dailySavingsReserve: dailySavingsReserve,
+      goalAccrualBeforeToday: goalAccrualBeforeToday,
     );
 
     return DailyBudgetSummary(
@@ -161,6 +181,7 @@ DailyBudgetSummary computeDailyBudgetSummary({
     );
 
     final saldoCarryOver = profile.carryOverBalance;
+    final dailySavingsReserve = creditedToday ?? computedReserve;
 
     final modeBResult = calculateModeBBudget(
       saldoCarryOver: saldoCarryOver,

@@ -31,7 +31,10 @@ import 'package:isar_community/isar.dart';
 
 import '../budget_scope/budget_scope.dart';
 import '../database/financial_goal.dart';
+import '../database/isar_provider.dart'
+    show pickCycleIdForDate, sortCyclesNewestFirst;
 import '../database/local_profile.dart';
+import '../database/pay_cycle.dart';
 import '../database/transaction.dart';
 import '../database/wallet.dart';
 import '../formulas/daily_budget_formulas.dart';
@@ -158,6 +161,7 @@ class DailyAccrualService {
           goalsDoneThrough == null || day.isAfter(goalsDoneThrough);
 
       if (goalsPending) {
+        var credited = 0;
         for (final goal in goals) {
           final allocation = calculateGoalDailyAllocation(
             targetAmount: goal.targetAmount,
@@ -170,10 +174,31 @@ class DailyAccrualService {
           // The formula already caps at the missing amount; capping again
           // here keeps a goal from overshooting even if that rule regresses.
           final missing = goal.targetAmount - goal.currentAmount;
-          goal.currentAmount += allocation > missing ? missing : allocation;
+          final applied = allocation > missing ? missing : allocation;
+          goal.currentAmount += applied;
+          credited += applied;
           await _isar.financialGoals.put(goal);
         }
         profile.lastAccrualDate = day;
+
+        // D20: record what actually moved, so Home and the Mode B close
+        // deduct exactly this amount, and Mode A can take it out of the
+        // cycle's remaining balance on the following days.
+        profile.goalCreditDate = day;
+        profile.goalCreditAmount = credited;
+        profile.goalCreditCycleId = null;
+        if (profile.incomeFrequency == IncomeFrequency.periodic) {
+          final cycles = sortCyclesNewestFirst(
+            await _isar.payCycles.where().findAll(),
+          );
+          final cycleId = pickCycleIdForDate(cycles, day);
+          profile.goalCreditCycleId = cycleId;
+          if (cycleId != null && credited > 0) {
+            final cycle = cycles.firstWhere((c) => c.id == cycleId);
+            cycle.goalAccrualTotal += credited;
+            await _isar.payCycles.put(cycle);
+          }
+        }
       }
 
       // --- BR-01 Mode B: close the day's leftover into carry-over ---
@@ -197,6 +222,11 @@ class DailyAccrualService {
           ];
           final wallets = await _isar.wallets.where().findAll();
           final transactions = await _isar.transactions.where().findAll();
+          final creditDate = profile.goalCreditDate;
+          final creditedReserve =
+              creditDate != null && isSameCalendarDay(creditDate, day)
+              ? profile.goalCreditAmount
+              : null;
 
           profile.carryOverBalance = advanceModeBCarryOverOneDay(
             startingCarryOver: profile.carryOverBalance,
@@ -205,6 +235,7 @@ class DailyAccrualService {
             includedWalletIds: includedWalletIdsFrom(wallets),
             mandatoryExpensesForDay: profile.mandatoryExpenses,
             goals: goalInputs,
+            creditedReserve: creditedReserve,
           );
           profile.carryOverClosedThrough = day;
         }

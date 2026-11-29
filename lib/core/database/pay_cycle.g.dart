@@ -22,25 +22,30 @@ const PayCycleSchema = CollectionSchema(
       name: r'fixedSalary',
       type: IsarType.long,
     ),
-    r'mandatoryExpenses': PropertySchema(
+    r'goalAccrualTotal': PropertySchema(
       id: 1,
+      name: r'goalAccrualTotal',
+      type: IsarType.long,
+    ),
+    r'mandatoryExpenses': PropertySchema(
+      id: 2,
       name: r'mandatoryExpenses',
       type: IsarType.objectList,
 
       target: r'MandatoryExpenseItem',
     ),
     r'paydayDate': PropertySchema(
-      id: 2,
+      id: 3,
       name: r'paydayDate',
       type: IsarType.dateTime,
     ),
     r'startDate': PropertySchema(
-      id: 3,
+      id: 4,
       name: r'startDate',
       type: IsarType.dateTime,
     ),
     r'variableIncomeTotal': PropertySchema(
-      id: 4,
+      id: 5,
       name: r'variableIncomeTotal',
       type: IsarType.long,
     ),
@@ -103,15 +108,16 @@ void _payCycleSerialize(
   Map<Type, List<int>> allOffsets,
 ) {
   writer.writeLong(offsets[0], object.fixedSalary);
+  writer.writeLong(offsets[1], object.goalAccrualTotal);
   writer.writeObjectList<MandatoryExpenseItem>(
-    offsets[1],
+    offsets[2],
     allOffsets,
     MandatoryExpenseItemSchema.serialize,
     object.mandatoryExpenses,
   );
-  writer.writeDateTime(offsets[2], object.paydayDate);
-  writer.writeDateTime(offsets[3], object.startDate);
-  writer.writeLong(offsets[4], object.variableIncomeTotal);
+  writer.writeDateTime(offsets[3], object.paydayDate);
+  writer.writeDateTime(offsets[4], object.startDate);
+  writer.writeLong(offsets[5], object.variableIncomeTotal);
 }
 
 PayCycle _payCycleDeserialize(
@@ -122,18 +128,19 @@ PayCycle _payCycleDeserialize(
 ) {
   final object = PayCycle();
   object.fixedSalary = reader.readLong(offsets[0]);
+  object.goalAccrualTotal = reader.readLong(offsets[1]);
   object.id = id;
   object.mandatoryExpenses =
       reader.readObjectList<MandatoryExpenseItem>(
-        offsets[1],
+        offsets[2],
         MandatoryExpenseItemSchema.deserialize,
         allOffsets,
         MandatoryExpenseItem(),
       ) ??
       [];
-  object.paydayDate = reader.readDateTime(offsets[2]);
-  object.startDate = reader.readDateTime(offsets[3]);
-  object.variableIncomeTotal = reader.readLong(offsets[4]);
+  object.paydayDate = reader.readDateTime(offsets[3]);
+  object.startDate = reader.readDateTime(offsets[4]);
+  object.variableIncomeTotal = reader.readLong(offsets[5]);
   return object;
 }
 
@@ -147,6 +154,8 @@ P _payCycleDeserializeProp<P>(
     case 0:
       return (reader.readLong(offset)) as P;
     case 1:
+      return (reader.readLong(offset)) as P;
+    case 2:
       return (reader.readObjectList<MandatoryExpenseItem>(
                 offset,
                 MandatoryExpenseItemSchema.deserialize,
@@ -155,11 +164,11 @@ P _payCycleDeserializeProp<P>(
               ) ??
               [])
           as P;
-    case 2:
-      return (reader.readDateTime(offset)) as P;
     case 3:
       return (reader.readDateTime(offset)) as P;
     case 4:
+      return (reader.readDateTime(offset)) as P;
+    case 5:
       return (reader.readLong(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -419,6 +428,61 @@ extension PayCycleQueryFilter
       return query.addFilterCondition(
         FilterCondition.between(
           property: r'fixedSalary',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterFilterCondition>
+  goalAccrualTotalEqualTo(int value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'goalAccrualTotal', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterFilterCondition>
+  goalAccrualTotalGreaterThan(int value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'goalAccrualTotal',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterFilterCondition>
+  goalAccrualTotalLessThan(int value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'goalAccrualTotal',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterFilterCondition>
+  goalAccrualTotalBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'goalAccrualTotal',
           lower: lower,
           includeLower: includeLower,
           upper: upper,
@@ -744,6 +808,18 @@ extension PayCycleQuerySortBy on QueryBuilder<PayCycle, PayCycle, QSortBy> {
     });
   }
 
+  QueryBuilder<PayCycle, PayCycle, QAfterSortBy> sortByGoalAccrualTotal() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'goalAccrualTotal', Sort.asc);
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterSortBy> sortByGoalAccrualTotalDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'goalAccrualTotal', Sort.desc);
+    });
+  }
+
   QueryBuilder<PayCycle, PayCycle, QAfterSortBy> sortByPaydayDate() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'paydayDate', Sort.asc);
@@ -793,6 +869,18 @@ extension PayCycleQuerySortThenBy
   QueryBuilder<PayCycle, PayCycle, QAfterSortBy> thenByFixedSalaryDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'fixedSalary', Sort.desc);
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterSortBy> thenByGoalAccrualTotal() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'goalAccrualTotal', Sort.asc);
+    });
+  }
+
+  QueryBuilder<PayCycle, PayCycle, QAfterSortBy> thenByGoalAccrualTotalDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'goalAccrualTotal', Sort.desc);
     });
   }
 
@@ -854,6 +942,12 @@ extension PayCycleQueryWhereDistinct
     });
   }
 
+  QueryBuilder<PayCycle, PayCycle, QDistinct> distinctByGoalAccrualTotal() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'goalAccrualTotal');
+    });
+  }
+
   QueryBuilder<PayCycle, PayCycle, QDistinct> distinctByPaydayDate() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'paydayDate');
@@ -884,6 +978,12 @@ extension PayCycleQueryProperty
   QueryBuilder<PayCycle, int, QQueryOperations> fixedSalaryProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'fixedSalary');
+    });
+  }
+
+  QueryBuilder<PayCycle, int, QQueryOperations> goalAccrualTotalProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'goalAccrualTotal');
     });
   }
 

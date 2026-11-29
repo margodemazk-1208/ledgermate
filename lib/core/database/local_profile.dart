@@ -138,6 +138,19 @@ class LocalProfile {
   /// before this field existed; `DailyAccrualService` seeds it on first run.
   DateTime? carryOverClosedThrough;
 
+  /// The most recent day the accrual job credited goals, and the total it
+  /// credited that day (D20). Home shows THIS as today's savings reserve and
+  /// Mode B closes a day with it, instead of re-deriving the allocation from
+  /// the post-accrual goal balance (which yields a slightly different
+  /// number, so the reserve deducted never matched the money moved).
+  DateTime? goalCreditDate;
+  int goalCreditAmount = 0;
+
+  /// Mode A: id of the [PayCycle] that [goalCreditAmount] was booked into.
+  /// Lets the formula tell whether today's credit belongs to the active
+  /// cycle or to the one just closed by a same-day transition.
+  int? goalCreditCycleId;
+
   /// M17 schema addition (D18/M17 bug #2): before this field existed, the
   /// default-enabled notifications (`notifDailyReminderEnabled` etc, all
   /// `true` by default above) were only ever ACTUALLY scheduled, and the

@@ -137,6 +137,7 @@ int advanceModeBCarryOverOneDay({
   required Set<int>? includedWalletIds,
   required List<MandatoryExpenseItem> mandatoryExpensesForDay,
   required List<GoalAllocationInput> goals,
+  int? creditedReserve,
 }) {
   final totals = sumBudgetScopedTransactions(
     transactions: transactions,
@@ -149,10 +150,12 @@ int advanceModeBCarryOverOneDay({
     (sum, item) => sum + item.amount,
   );
 
-  final dailySavingsReserve = calculateDailySavingsReserve(
-    goals: goals,
-    today: day,
-  );
+  // The amount actually moved into goals that day when known (D20), so the
+  // money leaving the carry-over equals the money arriving in goals.
+  // Re-deriving it from goal balances is the fallback for days credited
+  // before the credit was recorded.
+  final dailySavingsReserve =
+      creditedReserve ?? calculateDailySavingsReserve(goals: goals, today: day);
 
   final dayBudget = calculateModeBBudget(
     saldoCarryOver: startingCarryOver,
