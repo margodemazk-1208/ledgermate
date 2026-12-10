@@ -14,4 +14,4 @@ Full spec and project docs live in [`docs/`](docs/):
 Any agent (human or AI) working in this repo should read [`AGENTS.md`](AGENTS.md) first.
 
 ## Status
-Pre-code — docs/scaffolding phase (M0 not started). See `docs/ROADMAP.md`.
+Implemented through M26 (`v1.5.0`). See [`docs/ROADMAP.md`](docs/ROADMAP.md) for milestone history and [`docs/RELEASE.md`](docs/RELEASE.md) for Android release signing setup.
